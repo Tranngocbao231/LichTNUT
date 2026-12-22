@@ -74,6 +74,22 @@ enum VN {
 
     static func time(_ date: Date) -> String { format(date, "HH:mm") }
 
+    /// "1.250.000 đ"
+    static func money(_ amount: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "vi_VN")
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return (formatter.string(from: NSNumber(value: amount)) ?? "\(Int(amount))") + " đ"
+    }
+
+    /// Bỏ dấu và chữ hoa, để gõ "diem" cũng tìm ra "Điểm".
+    static func searchKey(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))
+            .replacingOccurrences(of: "đ", with: "d")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     static func weekday(_ date: Date) -> String {
         let n = calendar.component(.weekday, from: date)
         return n == 1 ? "Chủ nhật" : "Thứ \(n)"

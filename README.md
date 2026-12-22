@@ -1,6 +1,6 @@
 # Lịch TNUT
 
-Ứng dụng iPhone (iOS 18.0 trở lên, gồm 18.5) xem lịch học và lịch thi từ portal.tnut.edu.vn, có widget.
+Ứng dụng iPhone (iOS 18.0 trở lên, gồm 18.5) dùng cổng sinh viên portal.tnut.edu.vn: lịch học, lịch thi, điểm, học phí và các chức năng khác, có widget.
 Đây là ứng dụng cá nhân, không phải sản phẩm chính thức của trường.
 
 ## Các widget
@@ -10,6 +10,26 @@
 | Lịch học | nhỏ, vừa, lớn, màn hình khoá | Buổi đang học và các buổi sắp tới |
 | Thời khoá biểu tuần | vừa, lớn | Cả tuần; học xong tuần này thì chuyển sang tuần sau |
 | Lịch thi | nhỏ, vừa, lớn, màn hình khoá | Môn sắp thi, phòng, số ngày còn lại |
+
+Thêm widget xong, mở ứng dụng vài giây để widget lấy lịch. Tab **Tài khoản**, mục **Widget** cho biết widget đã nhận lịch chưa.
+
+## Tab Học vụ
+
+| Mục | Cách dùng |
+|---|---|
+| Điểm, Học phí, Chương trình, Thông báo | Màn hình riêng trong ứng dụng, chỉ để xem |
+| Đóng học phí | Mở trang thanh toán của trường ngay trong ứng dụng, rồi sang trang ngân hàng |
+| Đăng ký môn, đơn từ, hoá đơn, khảo sát… | Danh sách lấy từ menu của tài khoản trên cổng; bấm vào là mở đúng trang đó, đã đăng nhập sẵn |
+
+- Trên trang của trường, nút **⋯** có tải lại và in hoặc lưu PDF. Tệp tải về mở ngay để xem, lưu hoặc chia sẻ.
+- Tên trang đang mở luôn hiện ở đầu màn hình. Hãy nhìn tên đó trước khi nhập thông tin ngân hàng.
+- Ứng dụng theo đúng quy định xem điểm của trường: nếu trường khoá điểm tới khi làm khảo sát, ứng dụng cũng khoá và có nút mở khảo sát.
+- Mục nào cổng không mở cho tài khoản của bạn thì ứng dụng cũng không xem được.
+
+## Thông báo nhắc lịch
+
+Ứng dụng nhắc vào ngày trước mỗi ngày có lịch học, mặc định lúc 20:00. Đổi giờ, tắt hoặc gửi thử trong tab **Tài khoản**.
+Thông báo được đặt sẵn trên máy cho tối đa 60 ngày học tới và được đặt lại mỗi khi lịch cập nhật.
 
 ## Tạo file cài đặt (IPA) từ Windows
 
@@ -36,8 +56,11 @@ Nếu có máy Mac: `brew install xcodegen && xcodegen generate`, mở `LichTNUT
 
 ## Cách hoạt động
 
-- Ứng dụng đăng nhập và gọi đúng các API mà trang của trường đang dùng, chỉ để đọc lịch.
+- Ứng dụng đăng nhập và gọi đúng các API mà trang của trường đang dùng. Các màn hình trong ứng dụng chỉ đọc dữ liệu; mọi việc gửi đi (đăng ký, thanh toán, khảo sát) làm trên trang của trường.
+- Ứng dụng không đọc hay lưu thông tin thẻ và tài khoản ngân hàng.
+- Điểm và học phí chỉ giữ trong bộ nhớ khi ứng dụng đang mở, không ghi xuống máy.
 - Token được lưu trong Keychain của máy; mật khẩu chỉ được lưu khi bật “Ghi nhớ đăng nhập”.
 - Lịch được lưu trên máy, nên widget xem được khi mất mạng.
+- Sideloadly với Apple ID miễn phí không cấp App Group. Vì vậy widget lấy lịch từ ứng dụng qua 127.0.0.1 (đã mã hoá) lúc ứng dụng đang chạy, rồi tự lưu một bản.
 - Lịch cập nhật khi mở ứng dụng (nếu bản cũ quá 1 giờ), khi kéo xuống, và ngầm khi iOS cho phép.
-- Nếu trường đổi API, sửa `Shared/PortalClient.swift` và `Shared/PortalParser.swift`.
+- Nếu trường đổi API, sửa `Shared/PortalClient.swift`, `Shared/PortalParser.swift` (lịch), `Shared/PortalServices.swift` và `Shared/PortalRecords.swift` (các mục khác).

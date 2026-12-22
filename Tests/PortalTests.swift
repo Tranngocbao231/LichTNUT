@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import TNUTCore
 
@@ -100,14 +101,98 @@ final class PortalTests: XCTestCase {
         XCTAssertNil(PortalSession(json: ["access_token": NSNull()]))
     }
 
-    func testReadsRenamedAppGroup() {
-        let profile = """
-        rác<?xml version="1.0"?><plist version="1.0"><dict><key>Entitlements</key><dict>
-        <key>com.apple.security.application-groups</key><array><string>group.a</string>
-        <string>\(SnapshotStore.baseGroup).TEAM123</string></array></dict></dict></plist>rác
-        """
-        XCTAssertEqual(SnapshotStore.groups(inProvisioningProfile: Data(profile.utf8)),
-                       ["\(SnapshotStore.baseGroup).TEAM123", "group.a"])
+    func testReadsSignedEntitlements() {
+        let plist = Data("""
+        <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+        <key>com.apple.security.application-groups</key><array><string>group.vn.lichtnut.app.TEAM123</string></array>
+        <key>keychain-access-groups</key><array><string>TEAM123.*</string></array></dict></plist>
+        """.utf8)
+        let magic: [UInt8] = [0xFA, 0xDE, 0x71, 0x71]
+        let length = plist.count + 8
+        let lengthBytes: [UInt8] = [0, 0, UInt8(length / 256), UInt8(length % 256)]
+        var binary = Data("ma may".utf8)
+        // Mồi nhử phía trước: đúng 4 byte đầu nhưng không phải plist.
+        binary.append(contentsOf: magic)
+        binary.append(contentsOf: [0, 0, 0, 9, 1] as [UInt8])
+        binary.append(contentsOf: magic)
+        binary.append(contentsOf: lengthBytes)
+        binary.append(plist)
+        // Mồi nhử phía sau: độ dài vượt quá file.
+        binary.append(contentsOf: magic)
+        binary.append(contentsOf: [0xFF, 0xFF, 0xFF, 0xFF] as [UInt8])
+        XCTAssertEqual(SignedEntitlements.parse(binary), SignedEntitlements(
+            appGroups: ["group.vn.lichtnut.app.TEAM123"], keychainGroups: ["TEAM123.*"]))
+        XCTAssertNil(SignedEntitlements.parse(Data("khong co chu ky".utf8)))
+    }
+
+    func testRemindersFireTheEveningBefore() throws {
+        func session(_ day: String, _ time: String, _ name: String, cancelled: Bool = false) throws -> ClassSession {
+            let start = try at(day, time)
+            return ClassSession(id: day + time, subject: name, code: "", room: "A1", lecturer: "", group: "", firstPeriod: 1,
+                                periodCount: 1, start: start, end: start.addingTimeInterval(3000),
+                                hasExactTime: true, isCancelled: cancelled, isMakeup: false)
+        }
+        let snapshot = Snapshot(studentName: "", updatedAt: Date(), classes: [
+            try session("23/12/2026", "13:00", "Lý"),
+            try session("23/12/2026", "07:00", "Toán"),
+            try session("24/12/2026", "07:00", "Hoá", cancelled: true),
+            try session("26/12/2026", "07:00", "Anh"),
+        ], exams: [], warning: nil)
+
+        let evening = snapshot.reminders(minutes: 20 * 60, now: try at("22/12/2026", "19:00"))
+        XCTAssertEqual(evening.map(\.fireDate), [try at("22/12/2026", "20:00"), try at("25/12/2026", "20:00")])
+        XCTAssertEqual(evening[0].title, "Ngày mai có 2 buổi học")
+        XCTAssertEqual(evening[0].subtitle, "Thứ 4, 23/12")
+        XCTAssertEqual(evening[0].body, "07:00 Toán · A1\n13:00 Lý · A1")
+        // Đã qua giờ nhắc thì không nhắc bù cho ngày mai.
+        XCTAssertEqual(snapshot.reminders(minutes: 20 * 60, now: try at("22/12/2026", "20:30")).count, 1)
+        XCTAssertEqual(snapshot.reminders(minutes: 20 * 60, now: try at("22/12/2026", "19:00"), limit: 1).count, 1)
+    }
+
+    func testAppAndWidgetDeriveTheSameLinkKey() {
+        let app = URL(fileURLWithPath: "/private/var/containers/Bundle/Application/ABC-123/LichTNUT.app")
+        let widget = URL(fileURLWithPath: "/var/containers/Bundle/Application/ABC-123/LichTNUT.app/PlugIns/LichTNUTWidget.appex")
+        let other = URL(fileURLWithPath: "/private/var/containers/Bundle/Application/XYZ-999/LichTNUT.app")
+        XCTAssertNotNil(SnapshotLink.key(for: app))
+        XCTAssertEqual(SnapshotLink.key(for: app), SnapshotLink.key(for: widget))
+        XCTAssertNotEqual(SnapshotLink.key(for: app), SnapshotLink.key(for: other))
+        XCTAssertNil(SnapshotLink.key(for: URL(fileURLWithPath: "/tmp/khac")))
+    }
+
+    func testLinkDeliversSnapshotOverLoopback() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let sample = Snapshot.sample(now: try at("22/12/2026", "08:00"))
+        let delivered = expectation(description: "widget báo đã nhận")
+        let server = SnapshotServer(port: 47832, key: key) { delivered.fulfill() }
+        server.publish(sample)
+        server.start()
+        try await Task.sleep(for: .milliseconds(500))
+
+        let payload = await SnapshotLink.fetch(port: 47832, key: key, timeout: 5)
+        XCTAssertEqual(payload, SnapshotLink.Payload(snapshot: sample))
+        await fulfillment(of: [delivered], timeout: 5)
+
+        // Sai khoá thì không đọc được, và không được tính là đã nhận.
+        let stranger = await SnapshotLink.fetch(port: 47832, key: SymmetricKey(size: .bits256), timeout: 5)
+        XCTAssertNil(stranger)
+
+        // Mở lại cổng như khi ứng dụng quay lại màn hình.
+        server.stop()
+        server.start()
+        try await Task.sleep(for: .milliseconds(1500))
+        let otherServerKey = await SnapshotLink.fetch(port: 47832, key: SymmetricKey(size: .bits256), timeout: 5)
+        XCTAssertNil(otherServerKey)
+
+        server.stop()
+        try await Task.sleep(for: .milliseconds(500))
+        let closed = await SnapshotLink.fetch(port: 47832, key: key, timeout: 5)
+        XCTAssertNil(closed)
+    }
+
+    func testSignedOutPayloadIsDifferentFromNoAnswer() {
+        let key = SymmetricKey(size: .bits256)
+        let sealed = SnapshotLink.seal(SnapshotLink.Payload(snapshot: nil), key: key)
+        XCTAssertEqual(sealed.flatMap { SnapshotLink.open($0, key: key) }, SnapshotLink.Payload(snapshot: nil))
     }
 
     func testSnapshotRoundTrip() throws {

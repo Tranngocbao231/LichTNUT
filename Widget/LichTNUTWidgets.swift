@@ -21,7 +21,20 @@ struct ScheduleEntry: TimelineEntry {
     }
 }
 
-/// Widget chỉ đọc lịch ứng dụng đã lưu, nên chạy được khi không có mạng.
+enum WidgetData {
+    /// Lấy bản mới từ ứng dụng nếu nó đang chạy, không thì dùng bản đã lưu.
+    static func latest() async -> Snapshot? {
+        guard let payload = await SnapshotLink.fetch(key: SnapshotLink.key()) else { return SnapshotStore.load() }
+        guard let snapshot = payload.snapshot else {
+            SnapshotStore.clear()
+            return nil
+        }
+        try? SnapshotStore.savePrivately(snapshot)
+        return snapshot
+    }
+}
+
+/// Widget dùng lịch đã lưu trên máy, nên chạy được khi không có mạng.
 struct ScheduleProvider: TimelineProvider {
     func placeholder(in context: Context) -> ScheduleEntry { .sample }
 
@@ -30,11 +43,29 @@ struct ScheduleProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ScheduleEntry>) -> Void) {
-        let now = Date()
-        let snapshot = SnapshotStore.load()
-        let dates = snapshot?.refreshDates(from: now) ?? [now]
-        let tomorrow = VN.addDays(1, to: VN.calendar.startOfDay(for: now))
-        completion(Timeline(entries: dates.map { ScheduleEntry(date: $0, snapshot: snapshot) }, policy: .after(tomorrow)))
+        Task {
+            let snapshot = await WidgetData.latest()
+            let now = Date()
+            let dates = snapshot?.refreshDates(from: now) ?? [now]
+            // Chưa đọc được lịch thì thử lại sớm, không đợi tới hôm sau.
+            let next = snapshot == nil
+                ? now.addingTimeInterval(30 * 60)
+                : VN.addDays(1, to: VN.calendar.startOfDay(for: now))
+            let entries = dates.map { ScheduleEntry(date: $0, snapshot: snapshot) }
+            completion(Timeline(entries: entries, policy: .after(next)))
+        }
+    }
+}
+
+struct WidgetBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        LinearGradient(
+            colors: scheme == .dark
+                ? [Color(red: 0.08, green: 0.13, blue: 0.28), Color(red: 0.17, green: 0.10, blue: 0.28)]
+                : [Color(red: 0.86, green: 0.93, blue: 1.00), Color(red: 0.95, green: 0.90, blue: 1.00)],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
@@ -58,7 +89,7 @@ struct EmptyMessage: View {
 
 struct SignedOutMessage: View {
     var body: some View {
-        EmptyMessage(icon: "person.crop.circle.badge.questionmark", text: "Mở Lịch TNUT để đăng nhập")
+        EmptyMessage(icon: "person.crop.circle.badge.questionmark", text: "Mở app Lịch TNUT vài giây để widget lấy lịch")
     }
 }
 
@@ -67,7 +98,7 @@ struct SignedOutMessage: View {
 struct ClassWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ClassWidget", provider: ScheduleProvider()) { entry in
-            ClassWidgetView(entry: entry).containerBackground(.background, for: .widget)
+            ClassWidgetView(entry: entry).containerBackground(for: .widget) { WidgetBackdrop() }
         }
         .configurationDisplayName("Lịch học")
         .description("Buổi học đang diễn ra và sắp tới.")
@@ -90,7 +121,7 @@ struct ClassWidgetView: View {
             default: list(items, limit: 2)
             }
         } else if family == .accessoryInline {
-            Text("Mở Lịch TNUT để đăng nhập")
+            Text("Chưa có lịch, mở Lịch TNUT")
         } else {
             SignedOutMessage()
         }
@@ -183,7 +214,7 @@ struct ClassWidgetView: View {
 struct WeekWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "WeekWidget", provider: ScheduleProvider()) { entry in
-            WeekWidgetView(entry: entry).containerBackground(.background, for: .widget)
+            WeekWidgetView(entry: entry).containerBackground(for: .widget) { WidgetBackdrop() }
         }
         .configurationDisplayName("Thời khoá biểu tuần")
         .description("Cả tuần học từ thứ Hai đến Chủ nhật.")
@@ -285,7 +316,7 @@ struct WeekWidgetView: View {
 struct ExamWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ExamWidget", provider: ScheduleProvider()) { entry in
-            ExamWidgetView(entry: entry).containerBackground(.background, for: .widget)
+            ExamWidgetView(entry: entry).containerBackground(for: .widget) { WidgetBackdrop() }
         }
         .configurationDisplayName("Lịch thi")
         .description("Các môn sắp thi và số ngày còn lại.")

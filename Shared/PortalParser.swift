@@ -31,6 +31,18 @@ extension Dictionary where Key == String, Value == Any {
     func objects(_ key: String) -> [JSONObject] {
         self[key] as? [JSONObject] ?? []
     }
+
+    func object(_ key: String) -> JSONObject {
+        self[key] as? JSONObject ?? [:]
+    }
+
+    func amount(_ key: String) -> Double {
+        if let value = self[key] as? NSNumber { return value.doubleValue }
+        if let value = self[key] as? String {
+            return Double(value.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")) ?? 0
+        }
+        return 0
+    }
 }
 
 struct Semester {

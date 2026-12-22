@@ -67,7 +67,7 @@ struct WebLoginView: View {
     }
 }
 
-private struct WebViewContainer: UIViewRepresentable {
+struct WebViewContainer: UIViewRepresentable {
     let webView: WKWebView
 
     func makeUIView(context: Context) -> WKWebView { webView }

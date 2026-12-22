@@ -10,6 +10,13 @@ struct PortalSession: Codable, Equatable, Sendable {
     var refreshToken: String
     var displayName: String
     var idpc: String
+    /// Nguyên văn CURRENT_USER, để mở trang của trường trong ứng dụng mà không phải đăng nhập lại.
+    var userJSON: String?
+
+    var username: String {
+        guard let userJSON, let object = try? JSONSerialization.jsonObject(with: Data(userJSON.utf8)) else { return "" }
+        return (object as? JSONObject)?.text("userName") ?? ""
+    }
 
     /// `json` là phản hồi đăng nhập, cũng là nội dung CURRENT_USER trang web lưu trong sessionStorage.
     init?(json: [String: Any], previous: PortalSession? = nil) {
@@ -22,6 +29,16 @@ struct PortalSession: Codable, Equatable, Sendable {
         displayName = name.isEmpty ? (previous?.displayName ?? "Sinh viên") : name
         let unit = json.text("idpc")
         idpc = unit.isEmpty ? (previous?.idpc ?? "0") : unit
+
+        // Trang web cũng gộp phản hồi gia hạn vào thông tin đăng nhập cũ như vậy.
+        var user: JSONObject = [:]
+        if let old = previous?.userJSON,
+           let object = try? JSONSerialization.jsonObject(with: Data(old.utf8)) as? JSONObject { user = object }
+        user.merge(json) { _, new in new }
+        user["access_token"] = accessToken
+        user["refresh_token"] = refreshToken
+        userJSON = (try? JSONSerialization.data(withJSONObject: user, options: .sortedKeys))
+            .flatMap { String(data: $0, encoding: .utf8) }
     }
 }
 
@@ -32,6 +49,11 @@ enum PortalError: LocalizedError, Equatable {
     case mustChangePassword
     case server(String)
     case network(String)
+    /// Cổng không cho tài khoản này xem mục đang mở.
+    case blocked(String)
+    /// Trường khoá xem điểm tới khi làm xong khảo sát đánh giá.
+    case surveyRequired
+    case noData
 
     var errorDescription: String? {
         switch self {
@@ -47,22 +69,32 @@ enum PortalError: LocalizedError, Equatable {
             return message.isEmpty ? "Cổng sinh viên đang gặp lỗi. Hãy thử lại sau." : "Cổng sinh viên báo: \(message)"
         case .network(let message):
             return "Không kết nối được cổng sinh viên. \(message)"
+        case .blocked(let message):
+            return message.isEmpty ? "Cổng đang khoá mục này. Hãy mở trang của trường để xem lý do." : message
+        case .surveyRequired:
+            return "Trường chỉ cho xem điểm sau khi bạn hoàn thành khảo sát đánh giá."
+        case .noData:
+            return "Cổng chưa có dữ liệu cho mục này."
         }
     }
 }
 
 /// Gọi đúng các API mà trang portal.tnut.edu.vn đang dùng. Chỉ đọc dữ liệu, chỉ gửi tới máy chủ của trường.
+/// Cả ứng dụng dùng chung một PortalClient, vì mỗi lần gia hạn cổng có thể đổi refresh token.
 actor PortalClient {
     static let origin = URL(string: "https://portal.tnut.edu.vn/")!
 
     private(set) var session: PortalSession?
-    private let credentials: Credentials?
+    private var credentials: Credentials?
     private let http: URLSession
+    private var renewal: Task<Void, Error>?
+    var userInfoCache: JSONObject?
+    var menuCache: [MenuEntry]?
 
-    init(session: PortalSession? = nil, credentials: Credentials? = nil) {
+    init(session: PortalSession? = nil, credentials: Credentials? = nil,
+         configuration: URLSessionConfiguration = .ephemeral) {
         self.session = session
         self.credentials = credentials
-        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
         http = URLSession(configuration: configuration)
     }
@@ -87,6 +119,22 @@ actor PortalClient {
         session = fresh
     }
 
+    /// Nhận phiên trang web vừa gia hạn, để hai bên không dùng refresh token cũ của nhau.
+    func adopt(_ fresh: PortalSession) {
+        guard let current = session, current.username.isEmpty || fresh.username == current.username else { return }
+        session = fresh
+    }
+
+    /// Nhiều yêu cầu cùng hết hạn thì chỉ gia hạn một lần. `token` là token vừa bị từ chối.
+    func renew(replacing token: String?) async throws {
+        if let renewal { return try await renewal.value }
+        if let current = session?.accessToken, current != token { return }
+        let task = Task { try await renewSession() }
+        renewal = task
+        defer { renewal = nil }
+        try await task.value
+    }
+
     private func renewSession() async throws {
         if let current = session, !current.refreshToken.isEmpty {
             let json = try await authenticate([
@@ -98,7 +146,13 @@ actor PortalClient {
                 return
             }
         }
-        try await login()
+        do {
+            try await login()
+        } catch PortalError.invalidCredentials(let message) {
+            // Không thử lại mật khẩu sai, tránh bị khoá tài khoản.
+            credentials = nil
+            throw PortalError.invalidCredentials(message)
+        }
     }
 
     private func authenticate(_ fields: [(String, String)]) async throws -> JSONObject {
@@ -107,7 +161,8 @@ actor PortalClient {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("0", forHTTPHeaderField: "idpc")
         request.httpBody = Data(Self.formEncode(fields).utf8)
-        let (status, json) = try await send(request)
+        let (status, payload) = try await send(request)
+        let json = payload as? JSONObject ?? [:]
         try Self.checkAccountState(status: status, json: json)
         if status >= 500 { throw PortalError.server("") }
         return json
@@ -143,6 +198,8 @@ actor PortalClient {
         var warning: String?
         do {
             exams = try await fetchExams(now: now)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             warning = "Chưa cập nhật được lịch thi. \(error.localizedDescription)"
         }
@@ -174,40 +231,56 @@ actor PortalClient {
         PortalParser.semesters(try await post(path, filter: ["is_tieng_anh": NSNull()], ordering: ordering))
     }
 
-    private func post(_ path: String, filter: JSONObject,
-                      ordering: JSONObject = ["name": NSNull(), "order_type": NSNull()]) async throws -> JSONObject {
-        let body = try JSONSerialization.data(withJSONObject: [
-            "filter": filter,
-            "additional": ["paging": ["limit": 100, "page": 1], "ordering": [ordering]] as JSONObject,
-        ] as JSONObject)
+    // MARK: Gửi yêu cầu
 
-        if session == nil { try await login() }
+    func post(_ path: String, filter: JSONObject, ordering: JSONObject = ["name": NSNull(), "order_type": NSNull()],
+              limit: Int = 100) async throws -> JSONObject {
+        try await call(path, body: [
+            "filter": filter,
+            "additional": ["paging": ["limit": limit, "page": 1], "ordering": [ordering]] as JSONObject,
+        ]).object("data")
+    }
+
+    /// Toàn bộ phản hồi, sau khi cổng báo thành công.
+    func call(_ path: String, body: JSONObject? = nil) async throws -> JSONObject {
+        let json = try await exchange(path, body: body) as? JSONObject ?? [:]
+        guard (json.int("code") ?? 200) == 200 else { throw PortalError.server(PortalParser.message(json.text("message"))) }
+        return json
+    }
+
+    /// Phản hồi nguyên trạng. Tự gia hạn phiên một lần nếu token hết hạn.
+    func exchange(_ path: String, body: JSONObject? = nil) async throws -> Any {
+        let data = try body.map { try JSONSerialization.data(withJSONObject: $0) }
+        if session == nil { try await renew(replacing: nil) }
+        let token = session?.accessToken
         do {
-            return try await postOnce(path, body: body)
+            return try await exchangeOnce(path, body: data)
         } catch PortalError.sessionExpired {
-            try await renewSession()
-            return try await postOnce(path, body: body)
+            try await renew(replacing: token)
+            return try await exchangeOnce(path, body: data)
         }
     }
 
-    private func postOnce(_ path: String, body: Data) async throws -> JSONObject {
+    private func exchangeOnce(_ path: String, body: Data?) async throws -> Any {
         guard let session else { throw PortalError.sessionExpired }
-        var request = URLRequest(url: Self.origin.appending(path: path))
+        guard let url = URL(string: path, relativeTo: Self.origin) else { throw PortalError.server("") }
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.httpBody = body
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body ?? Data()
+        // Trang web gửi nội dung rỗng dạng text/plain cho các API không có tham số.
+        request.setValue(body == nil ? "text/plain" : "application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue(session.idpc, forHTTPHeaderField: "idpc")
 
-        let (status, json) = try await send(request)
+        let (status, payload) = try await send(request)
+        let json = payload as? JSONObject ?? [:]
         try Self.checkAccountState(status: status, json: json)
-        let code = json.int("code") ?? status
         let message = json.text("message")
-        if status == 401 || code == 401 || message == "expired" || message == "loggedoff" {
+        if status == 401 || json.int("code") == 401 || message == "expired" || message == "loggedoff" {
             throw PortalError.sessionExpired
         }
-        guard status == 200, code == 200 else { throw PortalError.server(message) }
-        return json["data"] as? JSONObject ?? [:]
+        guard status == 200 else { throw PortalError.server(PortalParser.message(message)) }
+        return payload ?? JSONObject()
     }
 
     private static func checkAccountState(status: Int, json: JSONObject) throws {
@@ -216,17 +289,19 @@ actor PortalClient {
         if status == 426 || code == 426 { throw PortalError.mustChangePassword }
     }
 
-    private func send(_ request: URLRequest) async throws -> (Int, JSONObject) {
+    private func send(_ request: URLRequest) async throws -> (Int, Any?) {
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await http.data(for: request)
         } catch {
+            // Rời màn hình khi đang tải thì không phải lỗi mạng.
+            if Task.isCancelled { throw CancellationError() }
             throw PortalError.network(error.localizedDescription)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? JSONObject
-        if json == nil && status == 200 { throw PortalError.server("phản hồi không đúng định dạng") }
-        return (status, json ?? [:])
+        let payload = try? JSONSerialization.jsonObject(with: data)
+        if payload == nil && status == 200 { throw PortalError.server("phản hồi không đúng định dạng") }
+        return (status, payload)
     }
 }

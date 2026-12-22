@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Foundation
 import Observation
+import UIKit
 import WidgetKit
 
 @MainActor
@@ -14,7 +15,19 @@ final class AppModel {
     private(set) var isRefreshing = false
     /// true khi phiên hết hạn và không tự đăng nhập lại được; lịch đã lưu vẫn xem được.
     private(set) var needsLogin = false
+    /// Lần gần nhất widget xác nhận đã nhận lịch.
+    private(set) var widgetReceivedAt: Date? = UserDefaults.standard.object(forKey: "widgetReceivedAt") as? Date
     var errorMessage: String?
+    /// Điểm, học phí… đã tải trong lần mở này. Không ghi xuống máy.
+    private(set) var study = StudyData()
+
+    /// Cả ứng dụng dùng chung một kết nối, để việc gia hạn phiên không giẫm lên nhau.
+    @ObservationIgnored private var client: PortalClient?
+    private let server = SnapshotServer(key: SnapshotLink.key()) {
+        Task { @MainActor in AppModel.shared.widgetDidReceive() }
+    }
+    @ObservationIgnored private var servingTask: Task<Void, Never>?
+    @ObservationIgnored private var backgroundToken = UIBackgroundTaskIdentifier.invalid
 
     var isSignedIn: Bool { session != nil }
 
@@ -23,10 +36,78 @@ final class AppModel {
         if !UserDefaults.standard.bool(forKey: "hasLaunched") {
             Keychain.delete(.session)
             Keychain.delete(.credentials)
+            SnapshotStore.clear()
             UserDefaults.standard.set(true, forKey: "hasLaunched")
         }
         session = Keychain.load(PortalSession.self, for: .session)
         snapshot = session == nil ? nil : SnapshotStore.load()
+        if let session {
+            client = PortalClient(session: session, credentials: Keychain.load(Credentials.self, for: .credentials))
+        }
+        if let snapshot {
+            // Sau khi cập nhật ứng dụng, chép lịch sẵn có sang chỗ widget đọc mà không chờ tải lại.
+            try? SnapshotStore.save(snapshot)
+            server.publish(snapshot)
+        } else if UserDefaults.standard.bool(forKey: "signedOut") {
+            // Chỉ bảo widget xoá lịch khi người dùng đã chủ động đăng xuất.
+            server.publish(nil)
+        }
+        server.start()
+    }
+
+    // MARK: Chuyển lịch sang widget
+
+    private func pushToWidgets() {
+        if let snapshot { server.publish(snapshot) }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func widgetDidReceive() {
+        widgetReceivedAt = Date()
+        UserDefaults.standard.set(widgetReceivedAt, forKey: "widgetReceivedAt")
+    }
+
+    func didBecomeActive() async {
+        servingTask?.cancel()
+        endBackgroundTask()
+        if let snapshot { server.publish(snapshot) }
+        server.start { WidgetCenter.shared.reloadAllTimelines() }
+        await refreshIfStale()
+        // Quyền thông báo có thể vừa được đổi trong Cài đặt.
+        await Reminders.shared.update(for: snapshot)
+    }
+
+    /// Thức thêm ít giây sau khi về màn hình chính, để widget kịp lấy lịch.
+    func didEnterBackground() {
+        scheduleBackgroundRefresh()
+        endBackgroundTask()
+        backgroundToken = UIApplication.shared.beginBackgroundTask { [weak self] in
+            self?.server.stop()
+            self?.endBackgroundTask()
+        }
+        pushToWidgets()
+        servingTask?.cancel()
+        servingTask = Task {
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled else { return }
+            server.stop()
+            endBackgroundTask()
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundToken != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundToken)
+        backgroundToken = .invalid
+    }
+
+    func refreshInBackground() async {
+        scheduleBackgroundRefresh()
+        server.start()
+        await refresh()
+        // Chờ widget lấy lịch mới trước khi iOS tạm dừng ứng dụng.
+        try? await Task.sleep(for: .seconds(8))
+        if UIApplication.shared.applicationState == .background { server.stop() }
     }
 
     // MARK: Đăng nhập
@@ -42,7 +123,7 @@ final class AppModel {
         } else {
             Keychain.delete(.credentials)
         }
-        await finishSignIn(fresh)
+        await finishSignIn(fresh, credentials: remember ? credentials : nil)
     }
 
     /// Nhận phiên từ trang web của trường. Ném lỗi nếu phiên chưa dùng được, ví dụ còn chờ OTP.
@@ -50,61 +131,112 @@ final class AppModel {
         let client = PortalClient(session: candidate)
         try await client.verify()
         Keychain.delete(.credentials)
-        await finishSignIn(await client.session ?? candidate)
+        await finishSignIn(await client.session ?? candidate, credentials: nil)
     }
 
-    private func finishSignIn(_ fresh: PortalSession) async {
-        if let old = session, old.displayName != fresh.displayName {
+    private func finishSignIn(_ fresh: PortalSession, credentials: Credentials?) async {
+        if let old = session, old.displayName != fresh.displayName
+            || (!old.username.isEmpty && !fresh.username.isEmpty && old.username != fresh.username) {
             // Đổi sang tài khoản khác thì không giữ lịch của người trước.
             snapshot = nil
             SnapshotStore.clear()
         }
+        client = PortalClient(session: fresh, credentials: credentials)
+        study = StudyData()
         store(fresh)
         needsLogin = false
         errorMessage = nil
-        await refresh()
+        // Lượt tải của phiên cũ, nếu còn, sẽ tự bỏ kết quả.
+        isRefreshing = false
+        // Chạy riêng, vì màn hình đăng nhập đóng lại giữa chừng sẽ huỷ việc đang chờ của nó.
+        await Task { await refresh() }.value
     }
 
     func signOut() {
+        client = nil
+        isRefreshing = false
         session = nil
         snapshot = nil
+        study = StudyData()
         needsLogin = false
         errorMessage = nil
         Keychain.delete(.session)
         Keychain.delete(.credentials)
         SnapshotStore.clear()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshTaskID)
+        UserDefaults.standard.set(true, forKey: "signedOut")
+        server.publish(nil)
         WidgetCenter.shared.reloadAllTimelines()
+        Task { await Reminders.shared.update(for: nil) }
     }
 
     private func store(_ fresh: PortalSession) {
         session = fresh
         Keychain.save(fresh, for: .session)
+        UserDefaults.standard.set(false, forKey: "signedOut")
+    }
+
+    // MARK: Gọi cổng sinh viên
+
+    /// Chạy một việc với cổng, rồi lưu token mới nếu cổng vừa đổi.
+    func withPortal<Value: Sendable>(_ work: @Sendable (PortalClient) async throws -> Value) async throws -> Value {
+        guard let client else { throw PortalError.sessionExpired }
+        do {
+            let value = try await work(client)
+            await saveRenewedSession(of: client)
+            return value
+        } catch {
+            // Token có thể đã được đổi mới, kể cả khi bước sau bị lỗi.
+            await saveRenewedSession(of: client)
+            if self.client === client { noteFailure(error) }
+            throw error
+        }
+    }
+
+    private func saveRenewedSession(of client: PortalClient) async {
+        let latest = await client.session
+        // Người dùng có thể đã đăng xuất hoặc đổi tài khoản trong lúc chờ.
+        guard self.client === client, let latest, latest != session else { return }
+        store(latest)
+    }
+
+    private func noteFailure(_ error: Error) {
+        switch error as? PortalError {
+        case .invalidCredentials:
+            // Không thử lại mật khẩu sai trong nền, tránh bị khoá tài khoản.
+            Keychain.delete(.credentials)
+            needsLogin = true
+        case .sessionExpired, .otpRequired, .mustChangePassword:
+            needsLogin = true
+        default:
+            break
+        }
+    }
+
+    /// Quên quyền vào từng mục đã hỏi trước đó, để hỏi lại cổng.
+    func forgetAccess() async {
+        await client?.clearAccessCache()
+    }
+
+    /// Trang của trường mở trong ứng dụng vừa tự gia hạn phiên.
+    func adoptFromPage(_ json: JSONObject) async {
+        guard let client, let fresh = PortalSession(json: json, previous: session) else { return }
+        await client.adopt(fresh)
+        await saveRenewedSession(of: client)
     }
 
     // MARK: Cập nhật lịch
 
     func refresh() async {
-        guard !isRefreshing, let current = session else { return }
+        guard !isRefreshing, let client else { return }
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer { if self.client === client { isRefreshing = false } }
 
-        let client = PortalClient(session: current, credentials: Keychain.load(Credentials.self, for: .credentials))
-        var failure: Error?
-        var fresh: Snapshot?
+        let previous = snapshot
         do {
-            fresh = try await client.fetchSnapshot(previous: snapshot)
-        } catch {
-            failure = error
-        }
-
-        // Người dùng có thể đã đăng xuất trong lúc tải: khi đó bỏ kết quả.
-        let latest = await client.session
-        guard session == current else { return }
-        // Token có thể đã được đổi mới, kể cả khi bước sau bị lỗi.
-        if let latest, latest != current { store(latest) }
-
-        if let fresh {
+            let fresh = try await withPortal { try await $0.fetchSnapshot(previous: previous) }
+            // Đã đăng xuất trong lúc tải thì bỏ kết quả.
+            guard self.client === client else { return }
             snapshot = fresh
             needsLogin = false
             errorMessage = fresh.warning
@@ -113,20 +245,23 @@ final class AppModel {
             } catch {
                 errorMessage = "Không lưu được lịch cho widget. \(error.localizedDescription)"
             }
-            WidgetCenter.shared.reloadAllTimelines()
-        } else if let failure, !(failure is CancellationError) {
-            errorMessage = failure.localizedDescription
-            switch failure as? PortalError {
-            case .invalidCredentials:
-                // Không thử lại mật khẩu sai trong nền, tránh bị khoá tài khoản.
-                Keychain.delete(.credentials)
-                needsLogin = true
-            case .sessionExpired, .otpRequired, .mustChangePassword:
-                needsLogin = true
-            default:
-                break
+            pushToWidgets()
+            await Reminders.shared.update(for: fresh)
+        } catch {
+            guard self.client === client, !(error is CancellationError) else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+    func reloadWidgets() {
+        if let snapshot {
+            do {
+                try SnapshotStore.save(snapshot)
+            } catch {
+                errorMessage = "Không lưu được lịch cho widget. \(error.localizedDescription)"
             }
         }
+        if let snapshot { server.publish(snapshot) }
+        server.start { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     func refreshIfStale() async {
