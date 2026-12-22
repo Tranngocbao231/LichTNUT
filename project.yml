@@ -1,0 +1,64 @@
+name: LichTNUT
+options:
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  LichTNUT:
+    type: application
+    platform: iOS
+    sources: [App, Shared, SharedUI]
+    dependencies:
+      - target: LichTNUTWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.lichtnut.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Lịch TNUT
+        CFBundleDevelopmentRegion: vi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [vn.lichtnut.app.refresh]
+    entitlements:
+      path: App/LichTNUT.entitlements
+      properties:
+        com.apple.security.application-groups: [group.vn.lichtnut.app]
+  LichTNUTWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared, SharedUI]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.lichtnut.app.widget
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Lịch TNUT
+        CFBundleDevelopmentRegion: vi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/LichTNUTWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.vn.lichtnut.app]
+schemes:
+  LichTNUT:
+    build:
+      targets:
+        LichTNUT: all
