@@ -3,6 +3,12 @@
 Ứng dụng iPhone (iOS 18.0 trở lên, gồm 18.5) dùng cổng sinh viên portal.tnut.edu.vn: lịch học, lịch thi, điểm, học phí và các chức năng khác, có widget.
 Đây là ứng dụng cá nhân, không phải sản phẩm chính thức của trường.
 
+## Giao diện
+
+- Khung lịch học xem được theo **Tuần**, **Tháng** hoặc **Năm**. Chấm xanh là ngày học, chấm cam là ngày thi. Xem tháng hoặc năm xa thì ứng dụng tự tải thêm học kỳ đó và lưu trên máy.
+- Quanh khung lịch có viền sáng chạy, một vòng 4 giây. Bật **Giảm chuyển động** của iPhone thì viền và các hiệu ứng rung sẽ tắt.
+- Nút mặt trăng, mặt trời ở góc trên đổi nền sáng hoặc đen. Chọn trùng với cài đặt của iPhone thì ứng dụng lại tự đổi theo máy.
+
 ## Các widget
 
 | Widget | Cỡ | Nội dung |
@@ -28,8 +34,8 @@ Thêm widget xong, mở ứng dụng vài giây để widget lấy lịch. Tab *
 
 ## Thông báo nhắc lịch
 
-Ứng dụng nhắc vào ngày trước mỗi ngày có lịch học, mặc định lúc 20:00. Đổi giờ, tắt hoặc gửi thử trong tab **Tài khoản**.
-Thông báo được đặt sẵn trên máy cho tối đa 60 ngày học tới và được đặt lại mỗi khi lịch cập nhật.
+Ứng dụng nhắc vào ngày trước mỗi ngày có lịch học hoặc lịch thi, mặc định lúc 20:00. Đổi giờ, tắt hoặc gửi thử trong tab **Tài khoản**.
+Thông báo được đặt sẵn trên máy cho tối đa 60 lần nhắc tới và được đặt lại mỗi khi lịch cập nhật.
 
 ## Tạo file cài đặt (IPA) từ Windows
 
@@ -42,6 +48,8 @@ Apple chỉ cho build ứng dụng iOS trên máy Mac, nên ta dùng máy Mac mi
 5. Mở lần chạy đó, tải `LichTNUT-ipa` ở mục **Artifacts** và giải nén để lấy `LichTNUT.ipa`.
 
 Mã nguồn không chứa mật khẩu. Đừng thêm tài khoản của bạn vào repository.
+
+Mỗi lần đổi code, mục **Chụp thử giao diện** trong thẻ Actions chạy ứng dụng với lịch mẫu trên iPhone giả lập; ảnh nằm trong tệp `anh-chup-thu` ở cuối trang của lượt chạy.
 
 ## Cài lên iPhone
 
