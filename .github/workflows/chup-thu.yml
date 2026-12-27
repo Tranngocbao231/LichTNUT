@@ -1,0 +1,90 @@
+name: Chụp thử giao diện
+
+# Chạy ứng dụng với lịch mẫu trên iPhone giả lập. Ảnh nằm trong tệp `anh-chup-thu` của lượt chạy.
+on:
+  push:
+    paths: ['App/**', 'Shared/**', 'SharedUI/**', 'Widget/**', 'project.yml', '.github/workflows/chup-thu.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chup-thu
+  cancel-in-progress: true
+
+jobs:
+  chup:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tạo project Xcode
+        run: |
+          zip="$RUNNER_TEMP/xcodegen.zip"
+          curl -fsSL -o "$zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $zip" | shasum -a 256 -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      - name: Build
+        run: |
+          xcodebuild build -quiet -project LichTNUT.xcodeproj -scheme LichTNUT -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS="$(uname -m)" CODE_SIGN_IDENTITY=-
+
+      - name: Bật iPhone 12
+        run: |
+          device=$(xcrun simctl create "iPhone 12" com.apple.CoreSimulator.SimDeviceType.iPhone-12 com.apple.CoreSimulator.SimRuntime.iOS-18-5)
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/LichTNUT.app
+
+      - name: Chụp
+        run: |
+          mkdir anh
+          app=vn.lichtnut.app
+          chup() { # tên ảnh, rồi các tham số của ứng dụng
+            name=$1; shift
+            xcrun simctl launch --terminate-running-process "$DEVICE" $app "$@"
+            sleep 7
+            xcrun simctl io "$DEVICE" screenshot "anh/$name.png"
+          }
+          chup khoi-dong -demo YES
+          for nen in light dark; do
+            for xem in week month year; do chup "$nen-$xem" -demo YES -theme $nen -scheduleScope $xem; done
+            for muc in exams study account; do chup "$nen-$muc" -demo YES -theme $nen -demoTab $muc; done
+            chup "$nen-dang-nhap" -theme $nen
+          done
+          # Viền chạy: bốn ảnh liền nhau trong một vòng.
+          chup vien-1 -demo YES -theme dark -scheduleScope week
+          for i in 2 3 4; do xcrun simctl io "$DEVICE" screenshot "anh/vien-$i.png"; done
+          # Đổi nền: quay phim lúc nền đen lan ra.
+          xcrun simctl terminate "$DEVICE" $app
+          xcrun simctl io "$DEVICE" recordVideo --codec h264 --force anh/doi-nen.mp4 &
+          video=$!
+          sleep 2
+          xcrun simctl launch "$DEVICE" $app -demo YES -scheduleScope month -demoToggle YES
+          sleep 12
+          kill -INT $video
+          wait $video || true
+          xcrun simctl io "$DEVICE" screenshot anh/doi-nen-xong.png
+          xcrun simctl spawn "$DEVICE" launchctl list | grep vn.lichtnut.app
+
+      - name: Ứng dụng có bị văng không
+        if: always()
+        run: |
+          mkdir -p anh
+          reports=$(find ~/Library/Logs/DiagnosticReports -name 'LichTNUT*' 2>/dev/null || true)
+          if [ -n "$reports" ]; then
+            while read -r file; do head -c 60000 "$file" > "anh/vang-$(basename "$file").txt"; done <<< "$reports"
+            echo "::error::Ứng dụng bị văng khi chạy thử"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anh-chup-thu
+          path: anh
+          retention-days: 14
