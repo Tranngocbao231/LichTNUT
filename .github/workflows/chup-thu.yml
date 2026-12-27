@@ -1,6 +1,6 @@
 name: Chụp thử giao diện
 
-# Chạy ứng dụng với lịch mẫu trên iPhone giả lập. Ảnh nằm trong tệp `anh-chup-thu` của lượt chạy.
+# Chạy ứng dụng với lịch mẫu trên iPhone giả lập. Ảnh nằm trong tệp `anh-chup-thu.html` của lượt chạy.
 on:
   push:
     paths: ['App/**', 'Shared/**', 'SharedUI/**', 'Widget/**', 'project.yml', '.github/workflows/chup-thu.yml']
@@ -54,6 +54,7 @@ jobs:
           for nen in light dark; do
             for xem in week month year; do chup "$nen-$xem" -demo YES -theme $nen -scheduleScope $xem; done
             for muc in exams study account; do chup "$nen-$muc" -demo YES -theme $nen -demoTab $muc; done
+            for trang in 1 2 3; do chup "$nen-widget-$trang" -demo YES -theme $nen -demoWidgets $trang; done
             chup "$nen-dang-nhap" -theme $nen
           done
           # Viền chạy: bốn ảnh liền nhau trong một vòng.
@@ -82,9 +83,33 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - name: Gom ảnh vào một trang
+        if: always()
+        run: |
+          mkdir -p anh
+          for file in anh/*.png; do
+            if [ -f "$file" ]; then sips -s format jpeg -s formatOptions 80 --resampleWidth 780 "$file" --out "${file%.png}.jpg" > /dev/null; fi
+          done
+          python3 - <<'PY'
+          import base64, html, pathlib
+          parts = ['<!doctype html><meta charset="utf-8"><title>Ảnh chụp thử</title>',
+                   '<style>body{background:#777;font:14px sans-serif;margin:12px}figure{display:inline-block;margin:6px}img,video{width:390px;display:block}</style>']
+          for file in sorted(pathlib.Path('anh').iterdir()):
+              data = base64.b64encode(file.read_bytes()).decode()
+              name = html.escape(file.stem)
+              if file.suffix == '.jpg':
+                  parts.append(f'<figure id="{name}"><figcaption>{name}</figcaption><img src="data:image/jpeg;base64,{data}"></figure>')
+              elif file.suffix == '.mp4':
+                  parts.append(f'<figure id="{name}"><figcaption>{name}</figcaption><video controls muted src="data:video/mp4;base64,{data}"></video></figure>')
+              elif file.suffix == '.txt':
+                  parts.append(f'<h2>{name}</h2><pre>{html.escape(file.read_text(errors="replace"))}</pre>')
+          pathlib.Path('anh-chup-thu.html').write_text('\n'.join(parts), encoding='utf-8')
+          PY
+
+      # Không nén, để mở xem thẳng trong trình duyệt.
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: anh-chup-thu
-          path: anh
+          path: anh-chup-thu.html
+          archive: false
           retention-days: 14
