@@ -179,39 +179,62 @@ actor PortalClient {
 
     /// Kiểm tra phiên còn dùng được, ví dụ sau khi đăng nhập bằng trang web.
     func verify() async throws {
-        _ = try await loadSemesters("api/sch/w-locdshockytkbuser", ordering: ["name": "hoc_ky", "order_type": 1])
+        _ = try await classSemesters()
     }
 
     func fetchSnapshot(previous: Snapshot?, now: Date = Date()) async throws -> Snapshot {
-        let semesters = try await loadSemesters(
-            "api/sch/w-locdshockytkbuser", ordering: ["name": "hoc_ky", "order_type": 1])
+        let semesters = PortalParser.relevantSemesters(try await classSemesters(), now: now)
         var classes: [ClassSession] = []
-        for semester in PortalParser.relevantSemesters(semesters, now: now) {
-            let data = try await post("api/sch/w-locdstkbtuanusertheohocky", filter: [
-                "hoc_ky": semester.rawID, "ten_hoc_ky": "", "is_xem_tkb_chung": false,
-            ])
-            classes += PortalParser.classes(data)
-        }
+        for semester in semesters { classes += try await loadClasses(semester) }
 
         // Lịch thi lỗi thì vẫn giữ thời khoá biểu mới và lịch thi cũ.
         var exams = previous?.exams ?? []
+        var examKeys = previous?.examSemesters
         var warning: String?
         do {
-            exams = try await fetchExams(now: now)
+            let near = PortalParser.relevantSemesters(try await examSemesters(), now: now)
+            exams = try await loadExams(near)
+            examKeys = near.map(\.key)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             warning = "Chưa cập nhật được lịch thi. \(error.localizedDescription)"
         }
         return Snapshot(studentName: session?.displayName ?? "Sinh viên", updatedAt: now,
-                        classes: PortalParser.merge(classes), exams: exams, warning: warning)
+                        classes: PortalParser.merge(classes), exams: exams, warning: warning,
+                        semesters: semesters.map(\.key), examSemesters: examKeys)
     }
 
-    private func fetchExams(now: Date) async throws -> [Exam] {
-        let semesters = try await loadSemesters(
-            "api/report/w-locdshockylichthisinhvien", ordering: ["name": NSNull(), "order_type": 1])
+    /// Các học kỳ trong năm này mà `fetchSnapshot` không lấy, vì cách hôm nay quá xa.
+    func fetchYear(_ year: Int, now: Date = Date()) async throws -> SemesterArchive {
+        var archive = SemesterArchive()
+        for semester in PortalParser.otherSemesters(try await classSemesters(), year: year, now: now) {
+            archive.classes[semester.key] = try await loadClasses(semester)
+        }
+        for semester in PortalParser.otherSemesters(try await examSemesters(), year: year, now: now) {
+            archive.exams[semester.key] = try await loadExams([semester])
+        }
+        archive.years[year] = now
+        return archive
+    }
+
+    private func classSemesters() async throws -> [Semester] {
+        try await loadSemesters("api/sch/w-locdshockytkbuser", ordering: ["name": "hoc_ky", "order_type": 1])
+    }
+
+    private func examSemesters() async throws -> [Semester] {
+        try await loadSemesters("api/report/w-locdshockylichthisinhvien", ordering: ["name": NSNull(), "order_type": 1])
+    }
+
+    private func loadClasses(_ semester: Semester) async throws -> [ClassSession] {
+        PortalParser.classes(try await post("api/sch/w-locdstkbtuanusertheohocky", filter: [
+            "hoc_ky": semester.rawID, "ten_hoc_ky": "", "is_xem_tkb_chung": false,
+        ]))
+    }
+
+    private func loadExams(_ semesters: [Semester]) async throws -> [Exam] {
         var exams: [Exam] = []
-        for semester in PortalParser.relevantSemesters(semesters, now: now) {
+        for semester in semesters {
             // Cuối kỳ xếp trước để khi trùng thì giữ bản cuối kỳ.
             exams += try await loadExams(semester, isMidterm: false)
             // Trường có thể không mở mục thi giữa kỳ; khi đó vẫn giữ lịch cuối kỳ.

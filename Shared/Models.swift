@@ -63,6 +63,9 @@ struct Snapshot: Codable, Equatable, Sendable {
     var exams: [Exam]
     /// Có giá trị khi chỉ cập nhật được một phần.
     var warning: String?
+    /// Mã các học kỳ đã lấy lịch học và lịch thi trong lần cập nhật này.
+    var semesters: [String]? = nil
+    var examSemesters: [String]? = nil
 
     func classes(on day: Date) -> [ClassSession] {
         classes.filter { VN.calendar.isDate($0.start, inSameDayAs: day) }

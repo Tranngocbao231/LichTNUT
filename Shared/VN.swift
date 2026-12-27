@@ -59,6 +59,26 @@ enum VN {
         calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
     }
 
+    static func startOfMonth(_ date: Date) -> Date {
+        calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
+    }
+
+    /// Cùng ngày ở tháng khác, hoặc ngày cuối nếu tháng đó ngắn hơn.
+    static func addMonths(_ count: Int, to date: Date) -> Date {
+        calendar.date(byAdding: .month, value: count, to: date) ?? date
+    }
+
+    static func daysInMonth(_ date: Date) -> Int {
+        calendar.range(of: .day, in: .month, for: date)?.count ?? 30
+    }
+
+    static func year(_ date: Date) -> Int { calendar.component(.year, from: date) }
+    static func month(_ date: Date) -> Int { calendar.component(.month, from: date) }
+    static func dayOfMonth(_ date: Date) -> Int { calendar.component(.day, from: date) }
+
+    /// Thứ 2 là 0, Chủ nhật là 6.
+    static func weekdayIndex(_ date: Date) -> Int { (calendar.component(.weekday, from: date) + 5) % 7 }
+
     static func daysBetween(_ from: Date, _ to: Date) -> Int {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: calendar.startOfDay(for: to)).day ?? 0
     }

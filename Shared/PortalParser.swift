@@ -75,6 +75,26 @@ enum PortalParser {
         return matches.isEmpty ? Array(all.prefix(1)) : matches
     }
 
+    /// Cổng không ghi ngày thì đoán theo mã: 20261 là học kỳ 1 của năm học 2026-2027.
+    static func span(of semester: Semester) -> (start: Date, end: Date)? {
+        if let start = semester.start, let end = semester.end { return (start, end) }
+        guard let code = Int(semester.key), (20_000...99_999).contains(code) else { return nil }
+        let year = code / 10
+        let days = code % 10 == 1 ? ["01/08/\(year)", "31/01/\(year + 1)"] : ["01/01/\(year + 1)", "31/08/\(year + 1)"]
+        guard let start = VN.day(days[0]), let end = VN.day(days[1]) else { return nil }
+        return (start, end)
+    }
+
+    /// Các học kỳ có ngày rơi vào `year`, trừ những học kỳ gần hôm nay đã được tải thường xuyên.
+    static func otherSemesters(_ all: [Semester], year: Int, now: Date) -> [Semester] {
+        let near = Set(relevantSemesters(all, now: now).map(\.key))
+        let others = all.filter { item in
+            guard !near.contains(item.key), let days = span(of: item) else { return false }
+            return VN.year(days.start) <= year && VN.year(days.end) >= year
+        }
+        return Array(others.prefix(6))
+    }
+
     static func classes(_ data: JSONObject) -> [ClassSession] {
         var periods: [Int: (start: Int, end: Int)] = [:]
         for (index, item) in data.objects("ds_tiet_trong_ngay").enumerated() {
