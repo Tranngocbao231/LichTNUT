@@ -26,7 +26,7 @@ struct StudyView: View {
     var body: some View {
         let menu = model.study.menu
         NavigationStack {
-            GlassPage(title: "Học vụ", isLoading: menu.isLoading, refresh: { await menu.reload() }) {
+            GlassPage(title: "Học vụ", isLoading: menu.isLoading, showsTheme: true, refresh: { await menu.reload() }) {
                 StatusCard()
                 shortcuts
                 Button("Đóng học phí") { page = .payment }

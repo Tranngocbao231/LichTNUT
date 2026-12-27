@@ -51,6 +51,7 @@ struct LoginView: View {
                         Button("Đóng") { dismiss() }
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) { ThemeButton() }
             }
             .sheet(isPresented: $showsWebLogin) {
                 WebLoginView { if isSheet { dismiss() } }
@@ -64,7 +65,7 @@ struct LoginView: View {
                 .font(.system(size: 40, weight: .medium))
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 92, height: 92)
-                .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .glass(RoundedRectangle(cornerRadius: 28, style: .continuous), glint: true)
             Text("Lịch TNUT").font(.largeTitle.bold())
             Text("Đăng nhập bằng tài khoản portal.tnut.edu.vn")
                 .font(.subheadline)

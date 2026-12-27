@@ -20,6 +20,10 @@ struct LichTNUTApp: App {
                 }
             }
             .environment(model)
+            .background { ThemeHost() }
+            #if DEBUG
+            .task { await Demo.run() }
+            #endif
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {

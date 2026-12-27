@@ -1,18 +1,23 @@
 import SwiftUI
 
 // Liquid Glass của Apple cần iOS 26. Ở đây dựng lại vẻ ngoài đó cho iOS 18:
-// nền loang màu phía sau, lớp kính mờ, vệt sáng ở góc và viền phản chiếu.
+// nền loang màu phía sau, lớp kính mờ, vệt sáng ở góc và viền ánh màu như bong bóng nước.
 
 private struct GlassModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let shape: S
     let tint: Color?
+    /// Thêm đốm sáng, dành cho các giọt nhỏ.
+    let glint: Bool
+    /// Luôn làm mờ phần nằm dưới, dành cho thanh nổi trên nội dung.
+    let blurs: Bool
 
     func body(content: Content) -> some View {
         content
             .background { glass }
-            .overlay { rim }
+            .overlay { SoapRim(shape: shape) }
+            .overlay { if glint { Glint().opacity(isDark ? 0.85 : 1).clipShape(shape) } }
     }
 
     private var isDark: Bool { scheme == .dark }
@@ -21,40 +26,41 @@ private struct GlassModifier<S: InsettableShape>: ViewModifier {
         ZStack {
             if reduceTransparency {
                 shape.fill(Color(.secondarySystemBackground))
+            } else if isDark && !blurs {
+                // Trên nền đen, kính mờ của iOS thành màu xám; để gần trong suốt thì mới ra giọt nước.
+                shape.fill(Color(red: 0.59, green: 0.69, blue: 1).opacity(0.06))
             } else {
                 shape.fill(.ultraThinMaterial)
-                    .shadow(color: .black.opacity(isDark ? 0.35 : 0.12), radius: 14, y: 6)
+                    .shadow(color: .black.opacity(isDark ? 0.45 : 0.12), radius: 14, y: 6)
             }
             if let tint {
                 shape.fill(tint.opacity(isDark ? 0.20 : 0.14))
             }
             shape.fill(LinearGradient(
                 stops: [
-                    .init(color: .white.opacity(isDark ? 0.16 : 0.50), location: 0),
+                    .init(color: .white.opacity(isDark ? 0.13 : 0.50), location: 0),
                     .init(color: .white.opacity(0), location: 0.45),
                     .init(color: .white.opacity(isDark ? 0.05 : 0.18), location: 1),
                 ],
                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            // Mặt trên cong nên bắt sáng, mép xa đọng ánh xanh.
+            shape.fill(EllipticalGradient(
+                colors: [.white.opacity(isDark ? 0.13 : 0.55), .white.opacity(0)],
+                center: UnitPoint(x: 0.1, y: -0.16), startRadiusFraction: 0, endRadiusFraction: 0.6))
+            shape.fill(EllipticalGradient(
+                colors: [far, far.opacity(0)],
+                center: UnitPoint(x: 1.05, y: 1.15), startRadiusFraction: 0, endRadiusFraction: 0.5))
         }
     }
 
-    private var rim: some View {
-        shape.strokeBorder(
-            LinearGradient(
-                colors: [
-                    .white.opacity(isDark ? 0.55 : 0.95),
-                    .white.opacity(isDark ? 0.08 : 0.25),
-                    .white.opacity(isDark ? 0.30 : 0.70),
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing),
-            lineWidth: 1)
-            .allowsHitTesting(false)
+    private var far: Color {
+        isDark ? Color(red: 0.41, green: 0.65, blue: 1).opacity(0.22) : .white.opacity(0.55)
     }
 }
 
 extension View {
-    func glass<S: InsettableShape>(_ shape: S, tint: Color? = nil) -> some View {
-        modifier(GlassModifier(shape: shape, tint: tint))
+    func glass<S: InsettableShape>(_ shape: S, tint: Color? = nil, glint: Bool = false, blurs: Bool = false) -> some View {
+        modifier(GlassModifier(shape: shape, tint: tint, glint: glint, blurs: blurs))
     }
 
     func glassCard(tint: Color? = nil) -> some View {
@@ -70,10 +76,11 @@ struct GlassBackdrop: View {
 
     private var colors: [Color] {
         if scheme == .dark {
+            // Nền đen, chỉ ửng màu rất nhẹ ở giữa để thấy được kính.
             return [
-                Color(red: 0.05, green: 0.08, blue: 0.20), Color(red: 0.08, green: 0.16, blue: 0.38), Color(red: 0.12, green: 0.08, blue: 0.30),
-                Color(red: 0.04, green: 0.20, blue: 0.34), Color(red: 0.14, green: 0.12, blue: 0.40), Color(red: 0.30, green: 0.10, blue: 0.34),
-                Color(red: 0.03, green: 0.10, blue: 0.20), Color(red: 0.05, green: 0.22, blue: 0.32), Color(red: 0.12, green: 0.07, blue: 0.24),
+                .black, .black, .black,
+                Color(red: 0.015, green: 0.11, blue: 0.20), Color(red: 0.085, green: 0.07, blue: 0.28), Color(red: 0.20, green: 0.05, blue: 0.23),
+                Color(red: 0.005, green: 0.02, blue: 0.05), Color(red: 0.015, green: 0.09, blue: 0.14), Color(red: 0.05, green: 0.02, blue: 0.10),
             ]
         }
         return [
@@ -143,7 +150,6 @@ enum AppTab: String, CaseIterable, Identifiable {
 
 struct GlassTabBar: View {
     @Binding var selection: AppTab
-    @Namespace private var namespace
 
     var body: some View {
         HStack(spacing: 0) {
@@ -151,11 +157,12 @@ struct GlassTabBar: View {
                 button(tab)
             }
         }
+        .background { SlidingDrop(index: AppTab.allCases.firstIndex(of: selection) ?? 0, count: AppTab.allCases.count) }
         .padding(5)
-        .glass(Capsule())
+        .glass(Capsule(), blurs: true)
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
-        .animation(.spring(duration: 0.4, bounce: 0.25), value: selection)
+        .animation(.easeOut(duration: 0.25), value: selection)
         .sensoryFeedback(.selection, trigger: selection)
     }
 
@@ -171,17 +178,9 @@ struct GlassTabBar: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.16))
-                        .overlay { Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1) }
-                        .matchedGeometryEffect(id: "lens", in: namespace)
-                }
-            }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -190,6 +189,8 @@ struct GlassTabBar: View {
 struct GlassPage<Content: View>: View {
     let title: String
     let isLoading: Bool
+    /// Màn hình đầu của mỗi tab có nút đổi nền.
+    var showsTheme = false
     let refresh: @MainActor () async -> Void
     @ViewBuilder let content: Content
 
@@ -207,8 +208,9 @@ struct GlassPage<Content: View>: View {
         .background { GlassBackdrop() }
         .navigationTitle(title)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 if isLoading { ProgressView() }
+                if showsTheme { ThemeButton() }
             }
         }
         .toolbar(.hidden, for: .tabBar)
@@ -223,13 +225,14 @@ struct GlassScreen<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            GlassPage(title: title, isLoading: model.isRefreshing, refresh: { await model.refresh() }) {
+            GlassPage(title: title, isLoading: model.isRefreshing, showsTheme: true, refresh: { await model.refresh() }) {
                 StatusCard()
                 content
             }
         }
     }
 }
+
 struct SectionTitle: View {
     let text: String
 

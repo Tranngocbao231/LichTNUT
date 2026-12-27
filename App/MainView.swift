@@ -1,7 +1,11 @@
 import SwiftUI
 
 struct MainView: View {
+    #if DEBUG
+    @State private var tab = Demo.tab
+    #else
     @State private var tab = AppTab.schedule
+    #endif
 
     var body: some View {
         TabView(selection: $tab) {
@@ -42,108 +46,7 @@ struct LoginAgainButton: View {
     }
 }
 
-// MARK: Lịch học
-
-struct ScheduleView: View {
-    @Environment(AppModel.self) private var model
-    @State private var selectedDay = VN.calendar.startOfDay(for: Date())
-
-    private var week: [Date] {
-        let start = VN.startOfWeek(selectedDay)
-        return (0..<7).map { VN.addDays($0, to: start) }
-    }
-
-    var body: some View {
-        let items = model.snapshot?.classes(on: selectedDay) ?? []
-        GlassScreen(title: "Lịch học") {
-            weekCard
-            SectionTitle(text: "\(VN.weekday(selectedDay)), \(VN.format(selectedDay, "dd/MM/yyyy"))")
-            if items.isEmpty {
-                EmptyCard(icon: model.snapshot == nil ? "arrow.down.circle" : "cup.and.saucer", text: emptyText)
-            }
-            ForEach(items) { ClassCard(item: $0, now: Date()) }
-        }
-        .sensoryFeedback(.selection, trigger: selectedDay)
-    }
-
-    private var emptyText: String {
-        if model.snapshot != nil { return "Không có lịch học" }
-        return model.isRefreshing ? "Đang tải lịch…" : "Chưa có dữ liệu. Kéo xuống để tải."
-    }
-
-    private var weekCard: some View {
-        VStack(spacing: 12) {
-            HStack {
-                weekButton("chevron.left", label: "Tuần trước", offset: -7)
-                Spacer()
-                Button {
-                    selectedDay = VN.calendar.startOfDay(for: Date())
-                } label: {
-                    VStack(spacing: 1) {
-                        Text("\(VN.format(week[0], "dd/MM")) – \(VN.format(week[6], "dd/MM"))").font(.headline)
-                        Text("Về hôm nay").font(.caption).foregroundStyle(Color.accentColor)
-                    }
-                }
-                .buttonStyle(.plain)
-                Spacer()
-                weekButton("chevron.right", label: "Tuần sau", offset: 7)
-            }
-            HStack(spacing: 4) {
-                ForEach(week, id: \.self) { dayButton($0) }
-            }
-        }
-        .glassCard()
-    }
-
-    private func weekButton(_ icon: String, label: String, offset: Int) -> some View {
-        Button {
-            selectedDay = VN.addDays(offset, to: selectedDay)
-        } label: {
-            Image(systemName: icon)
-                .font(.body.weight(.semibold))
-                .frame(width: 40, height: 40)
-                .glass(Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    private func dayButton(_ day: Date) -> some View {
-        let isSelected = VN.calendar.isDate(day, inSameDayAs: selectedDay)
-        let isToday = VN.calendar.isDate(day, inSameDayAs: Date())
-        let hasClass = model.snapshot?.classes(on: day).isEmpty == false
-        return Button {
-            selectedDay = day
-        } label: {
-            VStack(spacing: 4) {
-                Text(VN.shortWeekday(day)).font(.caption2.weight(.medium))
-                Text(VN.format(day, "d")).font(.body.weight(isToday || isSelected ? .bold : .regular))
-                Circle()
-                    .fill(isSelected ? Color.white : Color.accentColor)
-                    .frame(width: 5, height: 5)
-                    .opacity(hasClass ? 1 : 0)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .foregroundStyle(isSelected ? Color.white : (isToday ? Color.accentColor : Color.primary))
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.accentColor.gradient)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(.white.opacity(0.5), lineWidth: 1)
-                        }
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(VN.weekday(day)) \(VN.format(day, "dd/MM"))\(hasClass ? ", có lịch học" : "")")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
+// MARK: Buổi học
 
 struct ClassCard: View {
     let item: ClassSession
@@ -253,7 +156,7 @@ struct ExamCard: View {
                         .foregroundStyle(.red)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .glass(Capsule(), tint: .red)
+                        .glass(Capsule(), tint: .red, glint: true)
                 }
             }
             if let start = exam.start {
@@ -326,7 +229,7 @@ struct ReminderCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Toggle("Nhắc trước ngày học", isOn: Binding { reminders.isEnabled } set: { reminders.setEnabled($0) })
+            Toggle("Nhắc trước ngày học, ngày thi", isOn: Binding { reminders.isEnabled } set: { reminders.setEnabled($0) })
                 .font(.headline)
             if reminders.isEnabled {
                 if reminders.status == .denied {
@@ -349,7 +252,7 @@ struct ReminderCard: View {
     }
 
     private var nextText: String {
-        guard let date = reminders.nextDate else { return "Chưa có ngày học nào sắp tới để nhắc." }
+        guard let date = reminders.nextDate else { return "Chưa có ngày học hay ngày thi nào sắp tới để nhắc." }
         return "Lần nhắc tới: \(VN.format(date, "HH:mm")), \(VN.weekday(date)) \(VN.format(date, "dd/MM"))"
     }
 }

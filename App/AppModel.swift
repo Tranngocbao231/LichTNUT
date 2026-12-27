@@ -18,6 +18,10 @@ final class AppModel {
     /// Lần gần nhất widget xác nhận đã nhận lịch.
     private(set) var widgetReceivedAt: Date? = UserDefaults.standard.object(forKey: "widgetReceivedAt") as? Date
     var errorMessage: String?
+    /// Lịch của các học kỳ khác, tải khi xem tháng hoặc năm xa hôm nay.
+    private(set) var archive = SemesterArchive()
+    private(set) var loadingYears: Set<Int> = []
+    private(set) var failedYears: Set<Int> = []
     /// Điểm, học phí… đã tải trong lần mở này. Không ghi xuống máy.
     private(set) var study = StudyData()
 
@@ -39,8 +43,16 @@ final class AppModel {
             SnapshotStore.clear()
             UserDefaults.standard.set(true, forKey: "hasLaunched")
         }
+        #if DEBUG
+        if Demo.isOn {
+            session = Demo.session
+            snapshot = Demo.snapshot
+            return
+        }
+        #endif
         session = Keychain.load(PortalSession.self, for: .session)
         snapshot = session == nil ? nil : SnapshotStore.load()
+        if session != nil { archive = SemesterArchive.load() }
         if let session {
             client = PortalClient(session: session, credentials: Keychain.load(Credentials.self, for: .credentials))
         }
@@ -140,7 +152,11 @@ final class AppModel {
             // Đổi sang tài khoản khác thì không giữ lịch của người trước.
             snapshot = nil
             SnapshotStore.clear()
+            archive = SemesterArchive()
+            SemesterArchive.clear()
         }
+        loadingYears = []
+        failedYears = []
         client = PortalClient(session: fresh, credentials: credentials)
         study = StudyData()
         store(fresh)
@@ -160,9 +176,13 @@ final class AppModel {
         study = StudyData()
         needsLogin = false
         errorMessage = nil
+        archive = SemesterArchive()
+        loadingYears = []
+        failedYears = []
         Keychain.delete(.session)
         Keychain.delete(.credentials)
         SnapshotStore.clear()
+        SemesterArchive.clear()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshTaskID)
         UserDefaults.standard.set(true, forKey: "signedOut")
         server.publish(nil)
@@ -239,6 +259,8 @@ final class AppModel {
             guard self.client === client else { return }
             snapshot = fresh
             needsLogin = false
+            // Có mạng lại rồi thì thử tải tiếp các năm đang thiếu.
+            failedYears = []
             errorMessage = fresh.warning
             do {
                 try SnapshotStore.save(fresh)
@@ -252,6 +274,28 @@ final class AppModel {
             errorMessage = error.localizedDescription
         }
     }
+
+    /// Tải các học kỳ trong năm này mà lịch gần đây chưa có. Mỗi năm một ngày tải nhiều nhất một lần.
+    func loadYear(_ year: Int, again: Bool = false) async {
+        guard let client, snapshot != nil, !needsLogin, !loadingYears.contains(year) else { return }
+        if !again {
+            if failedYears.contains(year) { return }
+            if let loaded = archive.years[year], Date().timeIntervalSince(loaded) < 86_400 { return }
+        }
+        failedYears.remove(year)
+        loadingYears.insert(year)
+        defer { if self.client === client { loadingYears.remove(year) } }
+        do {
+            let fresh = try await withPortal { try await $0.fetchYear(year) }
+            guard self.client === client else { return }
+            archive.merge(fresh)
+            archive.save()
+        } catch {
+            guard self.client === client else { return }
+            failedYears.insert(year)
+        }
+    }
+
     func reloadWidgets() {
         if let snapshot {
             do {
