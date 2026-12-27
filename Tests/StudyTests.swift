@@ -250,6 +250,37 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(session?.username, "K1")
     }
 
+    func testYearLoadsOnlySemestersMissingFromTheRegularUpdate() async throws {
+        let semesters = """
+        {"code":200,"data":{"ds_hoc_ky":[
+          {"hoc_ky":20262,"ngay_bat_dau_hk":"11/01/2027","ngay_ket_thuc_hk":"30/05/2027"},
+          {"hoc_ky":20261,"ngay_bat_dau_hk":"17/08/2026","ngay_ket_thuc_hk":"10/01/2027"},
+          {"hoc_ky":20252,"ngay_bat_dau_hk":"12/01/2026","ngay_ket_thuc_hk":"31/05/2026"},
+          {"hoc_ky":20251},{"hoc_ky":20241}]}}
+        """
+        let client = try makeClient { request in
+            switch request.url?.path ?? "" {
+            case "/api/sch/w-locdshockytkbuser", "/api/report/w-locdshockylichthisinhvien":
+                return (200, semesters)
+            case "/api/sch/w-locdstkbtuanusertheohocky":
+                return (200, #"{"code":200,"data":{"ds_tuan_tkb":[{"ds_thoi_khoa_bieu":[{"ngay_hoc":"2026-03-02","tiet_bat_dau":1,"so_tiet":2,"ten_mon":"Toán"}]}]}}"#)
+            default:
+                return (200, #"{"code":200,"data":{"ds_lich_thi":[{"ten_mon":"Toán","ngay_thi":"01/06/2026","gio_bat_dau":"07:00"}]}}"#)
+            }
+        }
+        let now = try XCTUnwrap(VN.day("22/12/2026"))
+        let archive = try await client.fetchYear(2026, now: now)
+        // Kỳ 20251 không ghi ngày: đoán là 08/2025 đến 01/2026 nên vẫn thuộc năm 2026.
+        XCTAssertEqual(archive.classes.keys.sorted(), ["20251", "20252"])
+        XCTAssertEqual(archive.exams.keys.sorted(), ["20251", "20252"])
+        XCTAssertEqual(archive.classes["20252"]?.map(\.subject), ["Toán"])
+        XCTAssertEqual(archive.years, [2026: now])
+
+        let snapshot = try await client.fetchSnapshot(previous: nil, now: now)
+        XCTAssertEqual(snapshot.semesters, ["20262", "20261"])
+        XCTAssertEqual(snapshot.examSemesters, ["20262", "20261"])
+    }
+
     func testSessionFromAnotherAccountIsIgnored() async throws {
         let client = try makeClient { _ in (200, "{}") }
         await client.adopt(try XCTUnwrap(PortalSession(json: ["access_token": "x", "userName": "K2"])))

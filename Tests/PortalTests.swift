@@ -149,6 +149,67 @@ final class PortalTests: XCTestCase {
         XCTAssertEqual(snapshot.reminders(minutes: 20 * 60, now: try at("22/12/2026", "19:00"), limit: 1).count, 1)
     }
 
+    func testExamsAreRemindedTheEveningBefore() throws {
+        let exams = PortalParser.exams(try json("""
+        {"ds_lich_thi":[
+          {"ma_mon":"A","ten_mon":"Toán","ngay_thi":"05/01/2027","gio_bat_dau":"07:30","ma_phong":"A1","so_bao_danh":12},
+          {"ma_mon":"B","ten_mon":"Lý","ngay_thi":"07/01/2027","gio_bat_dau":"13:00"},
+          {"ma_mon":"C","ten_mon":"Hoá","ngay_thi":"07/01/2027","gio_bat_dau":""},
+          {"ma_mon":"D","ten_mon":"Anh","ngay_thi":""}]}
+        """), isMidterm: false)
+        let snapshot = Snapshot(studentName: "", updatedAt: Date(), classes: [], exams: exams, warning: nil)
+        let reminders = snapshot.reminders(minutes: 20 * 60, now: try at("01/01/2027", "08:00"))
+        XCTAssertEqual(reminders.map(\.title), ["Ngày mai thi Toán", "Ngày mai có 2 môn thi"])
+        XCTAssertEqual(reminders[0].fireDate, try at("04/01/2027", "20:00"))
+        XCTAssertEqual(reminders[0].body, "07:30 · Phòng A1 · SBD 12")
+        XCTAssertEqual(reminders[1].body, "Hoá\n13:00 · Lý")
+    }
+
+    func testMonthsAndYears() throws {
+        let last = try XCTUnwrap(VN.day("31/01/2027"))
+        XCTAssertEqual(VN.addMonths(1, to: last), VN.day("28/02/2027"))
+        XCTAssertEqual(VN.addMonths(-1, to: last), VN.day("31/12/2026"))
+        XCTAssertEqual(VN.startOfMonth(last), VN.day("01/01/2027"))
+        XCTAssertEqual(VN.weekdayIndex(try XCTUnwrap(VN.day("27/12/2026"))), 6)
+
+        // 01/12/2026 là thứ 3, tháng có 31 ngày.
+        let cells = SchedulePlan.monthCells(try XCTUnwrap(VN.day("27/12/2026")))
+        XCTAssertEqual(cells.count, 35)
+        XCTAssertNil(cells[0])
+        XCTAssertEqual(cells[1], VN.day("01/12/2026"))
+        XCTAssertEqual(cells[31], VN.day("31/12/2026"))
+        XCTAssertNil(cells[32])
+        // Tháng 8/2026 bắt đầu vào thứ 7 nên cần 6 hàng.
+        XCTAssertEqual(SchedulePlan.monthCells(try XCTUnwrap(VN.day("10/08/2026"))).count, 42)
+    }
+
+    func testPlanPrefersFreshSemesters() throws {
+        func session(_ id: String, _ day: String, cancelled: Bool = false) throws -> ClassSession {
+            ClassSession(id: id, subject: "Toán", code: "", room: "", lecturer: "", group: "", firstPeriod: 1,
+                         periodCount: 1, start: try at(day, "07:00"), end: try at(day, "07:50"),
+                         hasExactTime: true, isCancelled: cancelled, isMakeup: false)
+        }
+        let snapshot = Snapshot(studentName: "", updatedAt: Date(), classes: [
+            try session("mới", "22/12/2026"), try session("nghỉ", "23/12/2026", cancelled: true),
+        ], exams: [], warning: nil, semesters: ["20261"], examSemesters: ["20261"])
+        let archive = SemesterArchive(classes: [
+            "20261": [try session("đã đổi phòng", "24/12/2026")],
+            "20252": [try session("cũ", "02/03/2026"), try session("cũ 2", "02/03/2026")],
+        ])
+        let plan = SchedulePlan(snapshot: snapshot, archive: archive)
+        XCTAssertEqual(plan.classes.map(\.id), ["cũ", "cũ 2", "mới", "nghỉ"])
+        XCTAssertEqual(plan.classDays, Set([VN.day("02/03/2026"), VN.day("22/12/2026")].compactMap { $0 }))
+        let totals = plan.totals(in: 2026)
+        XCTAssertEqual([totals.sessions, totals.days, totals.exams], [3, 2, 0])
+        XCTAssertEqual(plan.totals(in: 2027).sessions, 0)
+
+        let copy = try JSONDecoder().decode(SemesterArchive.self, from: JSONEncoder().encode(archive))
+        XCTAssertEqual(copy, archive)
+        // Bản lịch lưu từ phiên bản trước chưa có mã học kỳ vẫn phải đọc được.
+        let old = #"{"studentName":"An","updatedAt":0,"classes":[],"exams":[]}"#
+        XCTAssertNil(try JSONDecoder().decode(Snapshot.self, from: Data(old.utf8)).semesters)
+    }
+
     func testAppAndWidgetDeriveTheSameLinkKey() {
         let app = URL(fileURLWithPath: "/private/var/containers/Bundle/Application/ABC-123/LichTNUT.app")
         let widget = URL(fileURLWithPath: "/var/containers/Bundle/Application/ABC-123/LichTNUT.app/PlugIns/LichTNUTWidget.appex")
