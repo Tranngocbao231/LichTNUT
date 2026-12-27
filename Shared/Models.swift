@@ -66,6 +66,8 @@ struct Snapshot: Codable, Equatable, Sendable {
     /// Mã các học kỳ đã lấy lịch học và lịch thi trong lần cập nhật này.
     var semesters: [String]? = nil
     var examSemesters: [String]? = nil
+    /// "light" hoặc "dark" khi người dùng đã chọn nền trong ứng dụng, để widget đổi theo. nil là theo iPhone.
+    var theme: String? = nil
 
     func classes(on day: Date) -> [ClassSession] {
         classes.filter { VN.calendar.isDate($0.start, inSameDayAs: day) }
