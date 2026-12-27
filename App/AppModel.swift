@@ -258,6 +258,10 @@ final class AppModel {
             // Đã đăng xuất trong lúc tải thì bỏ kết quả.
             guard self.client === client else { return }
             snapshot = fresh
+            if fresh.semesters != previous?.semesters || fresh.examSemesters != previous?.examSemesters {
+                // Vừa sang học kỳ khác: học kỳ cũ không còn được tải thường xuyên, nên xem lại năm thì tải lại.
+                archive.years = [:]
+            }
             needsLogin = false
             // Có mạng lại rồi thì thử tải tiếp các năm đang thiếu.
             failedYears = []

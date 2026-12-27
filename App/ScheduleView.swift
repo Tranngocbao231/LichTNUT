@@ -36,7 +36,8 @@ struct ScheduleView: View {
     /// Đổi mỗi khi có thể cần tải thêm học kỳ khác. Số đầu là năm cần tải, 0 là không cần.
     private var need: [Int] {
         let isNear = scope == .week && abs(VN.daysBetween(today, selectedDay)) <= 38
-        return [isNear ? 0 : year, model.snapshot == nil ? 0 : 1, model.failedYears.contains(year) ? 1 : 0]
+        let isReady = model.snapshot != nil && !model.needsLogin
+        return [isNear ? 0 : year, isReady ? 1 : 0, model.failedYears.contains(year) ? 1 : 0]
     }
 
     var body: some View {
@@ -390,7 +391,7 @@ private struct MiniMonth: View {
                         let color: Color = item.isExam ? .orange : (item.isClass ? .accentColor : .primary.opacity(0.10))
                         context.fill(Path(ellipseIn: spot), with: .color(color))
                         if day == today {
-                            context.stroke(Path(ellipseIn: spot.insetBy(dx: -1, dy: -1)), with: .color(.primary), lineWidth: 1.5)
+                            context.stroke(Path(ellipseIn: spot.insetBy(dx: 0.75, dy: 0.75)), with: .color(.primary), lineWidth: 1.5)
                         }
                     }
                 }
