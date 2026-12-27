@@ -58,8 +58,8 @@ final class AppModel {
         }
         if let snapshot {
             // Sau khi cập nhật ứng dụng, chép lịch sẵn có sang chỗ widget đọc mà không chờ tải lại.
-            try? SnapshotStore.save(snapshot)
-            server.publish(snapshot)
+            try? SnapshotStore.save(Self.forWidgets(snapshot))
+            server.publish(Self.forWidgets(snapshot))
         } else if UserDefaults.standard.bool(forKey: "signedOut") {
             // Chỉ bảo widget xoá lịch khi người dùng đã chủ động đăng xuất.
             server.publish(nil)
@@ -69,8 +69,15 @@ final class AppModel {
 
     // MARK: Chuyển lịch sang widget
 
+    /// Gửi kèm nền đang chọn trong ứng dụng.
+    private static func forWidgets(_ snapshot: Snapshot) -> Snapshot {
+        var copy = snapshot
+        copy.theme = Theme.choice
+        return copy
+    }
+
     private func pushToWidgets() {
-        if let snapshot { server.publish(snapshot) }
+        if let snapshot { server.publish(Self.forWidgets(snapshot)) }
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -82,7 +89,7 @@ final class AppModel {
     func didBecomeActive() async {
         servingTask?.cancel()
         endBackgroundTask()
-        if let snapshot { server.publish(snapshot) }
+        if let snapshot { server.publish(Self.forWidgets(snapshot)) }
         server.start { WidgetCenter.shared.reloadAllTimelines() }
         await refreshIfStale()
         // Quyền thông báo có thể vừa được đổi trong Cài đặt.
@@ -267,7 +274,7 @@ final class AppModel {
             failedYears = []
             errorMessage = fresh.warning
             do {
-                try SnapshotStore.save(fresh)
+                try SnapshotStore.save(Self.forWidgets(fresh))
             } catch {
                 errorMessage = "Không lưu được lịch cho widget. \(error.localizedDescription)"
             }
@@ -303,12 +310,12 @@ final class AppModel {
     func reloadWidgets() {
         if let snapshot {
             do {
-                try SnapshotStore.save(snapshot)
+                try SnapshotStore.save(Self.forWidgets(snapshot))
             } catch {
                 errorMessage = "Không lưu được lịch cho widget. \(error.localizedDescription)"
             }
         }
-        if let snapshot { server.publish(snapshot) }
+        if let snapshot { server.publish(Self.forWidgets(snapshot)) }
         server.start { WidgetCenter.shared.reloadAllTimelines() }
     }
 

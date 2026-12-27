@@ -23,6 +23,7 @@ struct LichTNUTApp: App {
             .background { ThemeHost() }
             #if DEBUG
             .task { await Demo.run() }
+            .overlay { if Demo.widgetPage > 0 { WidgetGallery(page: Demo.widgetPage) } }
             #endif
         }
         .onChange(of: scenePhase) { _, phase in

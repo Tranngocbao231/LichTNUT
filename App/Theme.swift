@@ -6,8 +6,11 @@ import UIKit
 enum Theme {
     private static let key = "theme"
 
+    /// nil khi theo cài đặt của iPhone.
+    static var choice: String? { UserDefaults.standard.string(forKey: key) }
+
     static var style: UIUserInterfaceStyle {
-        switch UserDefaults.standard.string(forKey: key) {
+        switch choice {
         case "light": return .light
         case "dark": return .dark
         default: return .unspecified
@@ -27,7 +30,7 @@ enum Theme {
         let cover = UIAccessibility.isReduceMotionEnabled ? nil : window.snapshotView(afterScreenUpdates: false)
         if let cover { window.addSubview(cover) }
         window.overrideUserInterfaceStyle = style
-        guard let cover else { return }
+        guard let cover else { return AppModel.shared.reloadWidgets() }
         cover.isUserInteractionEnabled = false
 
         let bounds = window.bounds
@@ -54,6 +57,8 @@ enum Theme {
         Task {
             try? await Task.sleep(for: .seconds(0.7))
             cover.removeFromSuperview()
+            // Widget đổi nền theo. Chờ hiệu ứng xong mới ghi, để không bị khựng.
+            AppModel.shared.reloadWidgets()
         }
     }
 }

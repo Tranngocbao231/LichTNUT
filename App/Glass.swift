@@ -33,28 +33,8 @@ private struct GlassModifier<S: InsettableShape>: ViewModifier {
                 shape.fill(.ultraThinMaterial)
                     .shadow(color: .black.opacity(isDark ? 0.45 : 0.12), radius: 14, y: 6)
             }
-            if let tint {
-                shape.fill(tint.opacity(isDark ? 0.20 : 0.14))
-            }
-            shape.fill(LinearGradient(
-                stops: [
-                    .init(color: .white.opacity(isDark ? 0.13 : 0.50), location: 0),
-                    .init(color: .white.opacity(0), location: 0.45),
-                    .init(color: .white.opacity(isDark ? 0.05 : 0.18), location: 1),
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing))
-            // Mặt trên cong nên bắt sáng, mép xa đọng ánh xanh.
-            shape.fill(EllipticalGradient(
-                colors: [.white.opacity(isDark ? 0.13 : 0.55), .white.opacity(0)],
-                center: UnitPoint(x: 0.1, y: -0.16), startRadiusFraction: 0, endRadiusFraction: 0.6))
-            shape.fill(EllipticalGradient(
-                colors: [far, far.opacity(0)],
-                center: UnitPoint(x: 1.05, y: 1.15), startRadiusFraction: 0, endRadiusFraction: 0.5))
+            GlassShine(shape: shape, tint: tint)
         }
-    }
-
-    private var far: Color {
-        isDark ? Color(red: 0.41, green: 0.65, blue: 1).opacity(0.22) : .white.opacity(0.55)
     }
 }
 
