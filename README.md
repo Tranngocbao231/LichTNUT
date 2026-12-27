@@ -17,6 +17,8 @@
 | Thời khoá biểu tuần | vừa, lớn | Cả tuần; học xong tuần này thì chuyển sang tuần sau |
 | Lịch thi | nhỏ, vừa, lớn, màn hình khoá | Môn sắp thi, phòng, số ngày còn lại |
 
+Widget dùng chung kiểu kính và giọt nước với ứng dụng, và đổi sáng hoặc đen theo nút trong ứng dụng. iOS không cho widget chạy hiệu ứng liên tục, nên vệt sáng trên viền widget tuần đứng yên.
+
 Thêm widget xong, mở ứng dụng vài giây để widget lấy lịch. Tab **Tài khoản**, mục **Widget** cho biết widget đã nhận lịch chưa.
 
 ## Tab Học vụ
@@ -49,7 +51,7 @@ Apple chỉ cho build ứng dụng iOS trên máy Mac, nên ta dùng máy Mac mi
 
 Mã nguồn không chứa mật khẩu. Đừng thêm tài khoản của bạn vào repository.
 
-Mỗi lần đổi code, mục **Chụp thử giao diện** trong thẻ Actions chạy ứng dụng với lịch mẫu trên iPhone giả lập; ảnh nằm trong tệp `anh-chup-thu` ở cuối trang của lượt chạy.
+Mỗi lần đổi code, mục **Chụp thử giao diện** trong thẻ Actions chạy ứng dụng với lịch mẫu trên iPhone giả lập; ảnh nằm trong tệp `anh-chup-thu.html` ở cuối trang của lượt chạy.
 
 ## Cài lên iPhone
 
