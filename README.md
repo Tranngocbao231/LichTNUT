@@ -1,5 +1,7 @@
 <img width="1170" height="2532" alt="vien-4" src="https://github.com/user-attachments/assets/b7b2e8c6-eb6e-436e-b0ab-b74606e1ae27" />
 <img width="1170" height="2532" alt="khoi-dong" src="https://github.com/user-attachments/assets/eafc0250-f38d-4eb8-a3ec-cfdd6f1e4724" />
+<img width="1170" height="2532" alt="f85c9f9f-5c9b-4695-afe1-6a0e42d54124" src="https://github.com/user-attachments/assets/995a1e5b-0615-436f-bacc-b9d290b3a7ee" />
+<img width="1170" height="2532" alt="0af7fbdc-1d34-4737-97f0-ad4c61c66a7a" src="https://github.com/user-attachments/assets/8a993f22-e5ed-4b83-8f23-f4cc2f0c9c7e" />
 # Lịch TNUT
 
 Ứng dụng iPhone (iOS 18.0 trở lên, gồm 18.5) dùng cổng sinh viên portal.tnut.edu.vn: lịch học, lịch thi, điểm, học phí và các chức năng khác, có widget.
