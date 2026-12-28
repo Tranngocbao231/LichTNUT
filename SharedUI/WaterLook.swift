@@ -2,6 +2,13 @@ import SwiftUI
 
 // Cách vẽ kính và giọt nước, dùng chung cho ứng dụng và widget.
 
+extension Color {
+    /// Dành cho chữ màu nằm trên giọt nước: nền đen thì sáng lên, nền sáng thì đậm hơn một chút, để không bị chìm.
+    func onGlass(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? mix(with: .white, by: 0.5) : mix(with: .black, by: 0.12)
+    }
+}
+
 /// Đốm sáng trên một giọt nhỏ, kèm vệt phản chiếu mờ ở phía đối diện.
 struct Glint: View {
     var body: some View {

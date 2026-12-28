@@ -91,9 +91,9 @@ struct WidgetBackdrop: View {
         ZStack {
             if isDark {
                 Color.black
-                glow(Color(red: 0.03, green: 0.20, blue: 0.36), at: UnitPoint(x: 0, y: 0.55))
-                glow(Color(red: 0.15, green: 0.11, blue: 0.46), at: UnitPoint(x: 0.6, y: 0.5))
-                glow(Color(red: 0.32, green: 0.08, blue: 0.36), at: UnitPoint(x: 1, y: 0.6))
+                glow(Color(red: 0.015, green: 0.11, blue: 0.20), at: UnitPoint(x: 0, y: 0.6))
+                glow(Color(red: 0.085, green: 0.07, blue: 0.28), at: UnitPoint(x: 0.6, y: 0.55))
+                glow(Color(red: 0.20, green: 0.05, blue: 0.23), at: UnitPoint(x: 1, y: 0.65))
             } else {
                 LinearGradient(
                     colors: [Color(red: 0.80, green: 0.91, blue: 1), Color(red: 0.86, green: 0.88, blue: 1), Color(red: 0.95, green: 0.90, blue: 1)],
@@ -165,13 +165,14 @@ private struct WaterTile<S: InsettableShape>: ViewModifier {
 
 /// Nhãn nhỏ hình giọt nước.
 private struct DropLabel: View {
+    @Environment(\.colorScheme) private var scheme
     let text: String
     let color: Color
 
     var body: some View {
         Text(text)
             .font(.caption2.bold())
-            .foregroundStyle(color)
+            .foregroundStyle(color.onGlass(scheme))
             .lineLimit(1)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
