@@ -1,3 +1,5 @@
+<img width="1170" height="2532" alt="vien-4" src="https://github.com/user-attachments/assets/b7b2e8c6-eb6e-436e-b0ab-b74606e1ae27" />
+<img width="1170" height="2532" alt="khoi-dong" src="https://github.com/user-attachments/assets/eafc0250-f38d-4eb8-a3ec-cfdd6f1e4724" />
 # Lịch TNUT
 
 Ứng dụng iPhone (iOS 18.0 trở lên, gồm 18.5) dùng cổng sinh viên portal.tnut.edu.vn: lịch học, lịch thi, điểm, học phí và các chức năng khác, có widget.
