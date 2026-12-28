@@ -25,6 +25,7 @@ enum ScheduleScope: String, CaseIterable, Identifiable {
 
 struct ScheduleView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
     @State private var selectedDay = VN.calendar.startOfDay(for: Date())
     @State private var scope = ScheduleScope.saved
     /// true khi ngày vừa chọn nằm lệch theo chiều dọc nhiều hơn chiều ngang.
@@ -85,7 +86,7 @@ struct ScheduleView: View {
                 Button { show(item) } label: {
                     Text(item.title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(item == scope ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(item == scope ? Color.accentColor.onGlass(scheme) : Color.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .contentShape(Capsule())

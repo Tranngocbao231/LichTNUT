@@ -15,9 +15,10 @@ private struct GlassModifier<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Đốm sáng nằm dưới nội dung, để không che chữ.
+            .background { if glint { Glint().opacity(isDark ? 0.7 : 1).clipShape(shape) } }
             .background { glass }
             .overlay { SoapRim(shape: shape) }
-            .overlay { if glint { Glint().opacity(isDark ? 0.85 : 1).clipShape(shape) } }
     }
 
     private var isDark: Bool { scheme == .dark }
@@ -87,11 +88,12 @@ struct GlassBackdrop: View {
 struct GlassButtonStyle: ButtonStyle {
     var tint: Color?
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(tint ?? Color.primary)
+            .foregroundStyle(tint?.onGlass(scheme) ?? Color.primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .glass(Capsule(), tint: tint)
@@ -129,6 +131,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 }
 
 struct GlassTabBar: View {
+    @Environment(\.colorScheme) private var scheme
     @Binding var selection: AppTab
 
     var body: some View {
@@ -157,7 +160,7 @@ struct GlassTabBar: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+            .foregroundStyle(isSelected ? Color.accentColor.onGlass(scheme) : Color.primary)
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())

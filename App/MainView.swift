@@ -130,6 +130,7 @@ struct ExamsView: View {
 }
 
 struct ExamCard: View {
+    @Environment(\.colorScheme) private var scheme
     let exam: Exam
     let now: Date
 
@@ -153,7 +154,7 @@ struct ExamCard: View {
                 if isUpcoming, let start = exam.start {
                     Text(VN.countdown(to: start, now: now))
                         .font(.caption.bold())
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.red.onGlass(scheme))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .glass(Capsule(), tint: .red, glint: true)
